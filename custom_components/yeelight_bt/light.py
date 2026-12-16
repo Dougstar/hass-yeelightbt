@@ -202,9 +202,12 @@ class YeelightBT(LightEntity):
     @property
     def color_mode(self) -> str:
         """Return the current color mode of the light."""
-        if self._ct > 0:
+        if self._dev.model == MODEL_CANDELA:
+            # must be one of supported_color_modes
+            return ColorMode.BRIGHTNESS
+        if self._dev.mode == self._dev.MODE_WHITE:
             return ColorMode.COLOR_TEMP
-        return ColorMode.HS        
+        return ColorMode.HS
 
     def _status_cb(self) -> None:
         _LOGGER.debug("Got state notification from the lamp")
