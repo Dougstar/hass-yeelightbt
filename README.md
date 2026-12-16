@@ -14,6 +14,22 @@ This is a custom component for Home Assistant that allows the control of the Yee
 
 ![Yeelight Bedside](yeelight-bedside.jpg)
 
+# About this fork
+
+This is a fork of [hcoohb/hass-yeelightbt](https://github.com/hcoohb/hass-yeelightbt) with fixes for current Home Assistant versions. Changes compared to the original:
+
+- Discovery and setup no longer crash on Bluetooth devices without a name ([issue #83](https://github.com/hcoohb/hass-yeelightbt/issues/83)).
+- The deprecated `CONNECTION_CLASS` is removed ([issue #85](https://github.com/hcoohb/hass-yeelightbt/issues/85)).
+- The color mode follows the actual mode of the lamp, and the Candela is reported as brightness-only.
+- Only one connection attempt runs at a time, and pairing has a timeout (30 s) instead of waiting forever.
+- After an adapter or Bluetooth proxy change, the lamp uses the currently known Bluetooth device.
+- The config flow lists lamps from the Bluetooth integration of Home Assistant instead of scanning on its own, and the lamp model is stored in the config entry.
+- Unit tests that run without Home Assistant and without hardware: `python3 -m unittest discover -s . -t .`
+
+**Tested hardware:** Yeelight Bedside lamp, model number `XMCTD01YL` (printed on the bottom of the lamp), Bluetooth name `XMCTD_*`, connected through an ESPHome Bluetooth proxy, with Home Assistant 2026.12. The Candela is **not** tested with this fork.
+
+To use this fork with HACS, add `Dougstar/hass-yeelightbt` as a custom repository of the type "Integration".
+
 # Installation
 
 This custom component can be installed in two different ways: `manually` or `using HACS`
