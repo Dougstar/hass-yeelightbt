@@ -266,10 +266,14 @@ class ConnectionTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNot(seen["device"], old)
 
     async def test_retries_ask_for_the_newest_ble_device(self):
-        newest = FakeDevice("XMCTD_ab12", "AA:AA:AA:AA:AA:AA")
-        _, seen = await self._connect_with_callback(lambda: newest)
-        # bleak-retry-connector calls this before every new attempt
-        self.assertIs(seen["callback"](), newest)
+        first = FakeDevice("XMCTD_ab12", "AA:AA:AA:AA:AA:AA")
+        second = FakeDevice("XMCTD_ab12", "AA:AA:AA:AA:AA:AA")
+        answers = iter([first, second])
+        _, seen = await self._connect_with_callback(lambda: next(answers))
+        self.assertIs(seen["device"], first)
+        # bleak-retry-connector calls this before every new attempt and must
+        # get the device known at that moment, not the first one again
+        self.assertIs(seen["callback"](), second)
 
     async def test_missing_ble_device_keeps_the_old_one(self):
         old, seen = await self._connect_with_callback(lambda: None)
