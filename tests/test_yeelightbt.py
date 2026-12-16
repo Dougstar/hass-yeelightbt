@@ -57,6 +57,71 @@ class DiscoverTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._discover([]), [])
 
 
+class FakeAdvertisement:
+    """Stand-in for a BluetoothServiceInfoBleak."""
+
+    def __init__(self, name, address):
+        self.name = name
+        self.address = address
+
+
+class LampsFromAdvertisementsTest(unittest.TestCase):
+    def test_returns_supported_lamps_with_model(self):
+        infos = [
+            FakeAdvertisement("XMCTD_ab12", "11:11:11:11:11:11"),
+            FakeAdvertisement("yeelight_ms_x", "22:22:22:22:22:22"),
+        ]
+        self.assertEqual(
+            yb.lamps_from_advertisements(infos),
+            [
+                {"address": "11:11:11:11:11:11", "model": yb.MODEL_BEDSIDE},
+                {"address": "22:22:22:22:22:22", "model": yb.MODEL_CANDELA},
+            ],
+        )
+
+    def test_ignores_unsupported_and_unnamed_devices(self):
+        infos = [
+            FakeAdvertisement(None, "11:11:11:11:11:11"),
+            FakeAdvertisement("", "22:22:22:22:22:22"),
+            FakeAdvertisement("Foo", "33:33:33:33:33:33"),
+        ]
+        self.assertEqual(yb.lamps_from_advertisements(infos), [])
+
+    def test_skips_already_configured_lamps(self):
+        infos = [
+            FakeAdvertisement("XMCTD_ab12", "F8:24:41:EA:B4:5E"),
+            FakeAdvertisement("XMCTD_cd34", "11:11:11:11:11:11"),
+        ]
+        # unique ids of config entries are lower case
+        result = yb.lamps_from_advertisements(infos, {"f8:24:41:ea:b4:5e"})
+        self.assertEqual([r["address"] for r in result], ["11:11:11:11:11:11"])
+
+    def test_lists_a_lamp_seen_by_several_proxies_once(self):
+        infos = [
+            FakeAdvertisement("XMCTD_ab12", "11:11:11:11:11:11"),
+            FakeAdvertisement("XMCTD_ab12", "11:11:11:11:11:11"),
+        ]
+        self.assertEqual(len(yb.lamps_from_advertisements(infos)), 1)
+
+
+class LampModelTest(unittest.TestCase):
+    def test_stored_model_wins_over_a_missing_name(self):
+        lamp = yb.Lamp(FakeDevice(None), model=yb.MODEL_BEDSIDE)
+        self.assertEqual(lamp.model, yb.MODEL_BEDSIDE)
+
+    def test_stored_candela_starts_in_white_mode(self):
+        lamp = yb.Lamp(FakeDevice(None), model=yb.MODEL_CANDELA)
+        self.assertEqual(lamp.mode, lamp.MODE_WHITE)
+
+    def test_model_falls_back_to_the_name(self):
+        lamp = yb.Lamp(FakeDevice("XMCTD_ab12"))
+        self.assertEqual(lamp.model, yb.MODEL_BEDSIDE)
+
+    def test_unknown_stored_model_falls_back_to_the_name(self):
+        lamp = yb.Lamp(FakeDevice("XMCTD_ab12"), model=yb.MODEL_UNKNOWN)
+        self.assertEqual(lamp.model, yb.MODEL_BEDSIDE)
+
+
 class LampInitTest(unittest.TestCase):
     def test_lamp_with_unnamed_device_does_not_crash(self):
         lamp = yb.Lamp(FakeDevice(None))

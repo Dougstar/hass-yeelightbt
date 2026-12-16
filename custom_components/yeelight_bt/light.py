@@ -32,8 +32,8 @@ from homeassistant.util.color import (
     color_temperature_mired_to_kelvin as mired_to_kelvin,
 )
 
-from .const import DOMAIN
-from .yeelightbt import MODEL_CANDELA, BleakError, Lamp
+from .const import CONF_MODEL, DOMAIN
+from .yeelightbt import MODEL_CANDELA, MODEL_UNKNOWN, BleakError, Lamp, model_from_name
 
 if TYPE_CHECKING:
     from bleak.backends.device import BLEDevice
@@ -69,7 +69,14 @@ async def async_setup_entry(
             hass, ble_device.address.upper(), connectable=True
         )
 
-    entity = YeelightBT(name, ble_device, current_ble_device)
+    model = config_entry.data.get(CONF_MODEL) or model_from_name(ble_device.name)
+    if model != MODEL_UNKNOWN and config_entry.data.get(CONF_MODEL) != model:
+        # remember the model: later advertisements may come without a name
+        hass.config_entries.async_update_entry(
+            config_entry, data={**config_entry.data, CONF_MODEL: model}
+        )
+
+    entity = YeelightBT(name, ble_device, current_ble_device, model)
     async_add_entities([entity])
 
 
@@ -81,6 +88,7 @@ class YeelightBT(LightEntity):
         name: str,
         ble_device: BLEDevice,
         ble_device_callback: Callable[[], BLEDevice | None] | None = None,
+        model: str | None = None,
     ) -> None:
         """Initialize the light."""
         self._name = name
@@ -95,7 +103,7 @@ class YeelightBT(LightEntity):
         self._available = False
 
         _LOGGER.info(f"Initializing YeelightBT Entity: {self.name}, {self._mac}")
-        self._dev = Lamp(ble_device, ble_device_callback)
+        self._dev = Lamp(ble_device, ble_device_callback, model)
         self._dev.add_callback_on_state_changed(self._status_cb)
         self._prop_min_max = self._dev.get_prop_min_max()
         self._attr_min_color_temp_kelvin = self._prop_min_max["temperature"]["min"]

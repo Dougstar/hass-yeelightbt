@@ -8,16 +8,25 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
-    async_get_scanner,
+    async_discovered_service_info,
 )
-from homeassistant.components.bluetooth import BluetoothScanningMode
-from habluetooth.scanner import create_bleak_scanner
 from homeassistant.const import CONF_MAC, CONF_NAME
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import device_registry as dr
 
-from .const import CONF_ENTRY_MANUAL, CONF_ENTRY_METHOD, CONF_ENTRY_SCAN, DOMAIN
-from .yeelightbt import BleakError, discover_yeelight_lamps, model_from_name
+from .const import (
+    CONF_ENTRY_MANUAL,
+    CONF_ENTRY_METHOD,
+    CONF_ENTRY_SCAN,
+    CONF_MODEL,
+    DOMAIN,
+)
+from .yeelightbt import (
+    MODEL_BEDSIDE,
+    MODEL_CANDELA,
+    lamps_from_advertisements,
+    model_from_name,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,34 +78,17 @@ class Yeelight_btConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: 
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Handle the discovery by scanning."""
-        errors = {}
         if user_input is None:
             return self.async_show_form(step_id="scan")
-        scanner = async_get_scanner(self.hass)
-        _LOGGER.debug("Preparing for a scan")
-        # first we check if scanner from HA bluetooth is enabled
-        try:
-            if len(scanner.discovered_devices) >= 1:
-                # raises Attribute errors if bluetooth not configured
-                _LOGGER.debug(f"Using HA scanner {scanner}")
-        except AttributeError:
-            scanner = create_bleak_scanner(BluetoothScanningMode.ACTIVE, None)
-            _LOGGER.debug("Using bleak scanner through HA")
-        try:
-            _LOGGER.debug("Starting a scan for Yeelight Bt devices")
-            ble_devices = await discover_yeelight_lamps(scanner)
-        except BleakError as err:
-            _LOGGER.error(f"Bluetooth connection error while trying to scan: {err}")
-            errors["base"] = "BleakError"
-            return self.async_show_form(step_id="scan", errors=errors)
-
-        if not ble_devices:
+        # Home Assistant's bluetooth integration already scans (adapters and
+        # proxies); ask it for the lamps it has seen instead of scanning again
+        lamps = lamps_from_advertisements(
+            async_discovered_service_info(self.hass, connectable=True),
+            self._async_current_ids(),
+        )
+        if not lamps:
             return self.async_abort(reason="no_devices_found")
-        self.devices = [
-            f"{dev['ble_device'].address} ({dev['model']})" for dev in ble_devices
-        ]
-        # TODO: filter existing devices ?
-
+        self.devices = [f"{lamp['address']} ({lamp['model']})" for lamp in lamps]
         return await self.async_step_device()
 
     async def async_step_device(
@@ -113,7 +105,12 @@ class Yeelight_btConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: 
             )
             return self.async_show_form(step_id="device", data_schema=schema)
 
+        # the list shows "<address> (<model>)": keep the model, it may be missing
+        # in the advertisement later on
+        model = user_input[CONF_MAC].partition("(")[2].rstrip(")")
         user_input[CONF_MAC] = user_input[CONF_MAC][:17]
+        if model in (MODEL_BEDSIDE, MODEL_CANDELA):
+            user_input[CONF_MODEL] = model
         unique_id = dr.format_mac(user_input[CONF_MAC])
         _LOGGER.debug(f"Yeelight UniqueID: {unique_id}")
 

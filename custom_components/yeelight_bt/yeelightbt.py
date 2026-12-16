@@ -10,6 +10,7 @@ import asyncio
 import enum
 import logging
 import struct
+from collections.abc import Collection, Iterable
 from typing import Any, Callable, cast
 
 # 3rd party imports
@@ -87,6 +88,7 @@ class Lamp:
         self,
         ble_device: BLEDevice,
         ble_device_callback: Callable[[], BLEDevice | None] | None = None,
+        model: str | None = None,
     ):
         self._client: BleakClient | None = None
         self._ble_device = ble_device
@@ -103,7 +105,11 @@ class Lamp:
         self._brightness = 0
         self._temperature = 0
         self.versions: str | None = None
-        self._model = model_from_name(self._ble_device.name)
+        # a model stored by Home Assistant wins: the BLE name may be missing
+        if model and model != MODEL_UNKNOWN:
+            self._model = model
+        else:
+            self._model = model_from_name(self._ble_device.name)
         self._mode: int | None = (
             self.MODE_WHITE if self._model == MODEL_CANDELA else None
         )
@@ -561,6 +567,28 @@ async def find_device_by_address(
     from bleak import BleakScanner
 
     return await BleakScanner.find_device_by_address(address.upper(), timeout=timeout)
+
+
+def lamps_from_advertisements(
+    infos: Iterable[Any], skip_unique_ids: Collection[str] = ()
+) -> list[dict[str, str]]:
+    """Supported lamps among Bluetooth advertisements (name and address needed).
+
+    Lamps whose lower case address is in skip_unique_ids (already set up) are
+    left out, and a lamp seen by several adapters or proxies is listed once.
+    """
+    lamps: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for info in infos:
+        model = model_from_name(info.name)
+        address = info.address.upper()
+        if model == MODEL_UNKNOWN or address in seen:
+            continue
+        if address.lower() in skip_unique_ids:
+            continue
+        seen.add(address)
+        lamps.append({"address": address, "model": model})
+    return lamps
 
 
 async def discover_yeelight_lamps(
